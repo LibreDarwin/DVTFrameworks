@@ -9116,6 +9116,42 @@ static void DVTTestMacroNameStringsAndRegistry(void)
               @"DVTMacroDefinitionTable has no global macro name registry");
 }
 
+static void DVTTestLogAspectAndTimeline(void)
+{
+    DVTLogAspect *aspect = [DVTLogAspect logAspectWithName:@"DVTTestLogAspectAndTimeline"];
+    DVTExpect([aspect.name isEqualToString:@"DVTTestLogAspectAndTimeline"],
+              @"a named aspect keeps its name");
+    DVTExpect([DVTLogAspect defaultLogLevel] == 1,
+              @"the default log level is critical");
+    DVTExpect(aspect.logLevel == 1 && aspect.effectiveLogLevel == 1,
+              @"a new aspect starts at the default level");
+
+    aspect.logLevel = 3;
+    DVTExpect(aspect.logLevel == 3 && aspect.effectiveLogLevel == 3,
+              @"setting the log level updates the effective level");
+
+    NSMutableArray *messages = [NSMutableArray array];
+    id token = [aspect registerLogHandler:^(NSUInteger level, NSString *message) {
+        [messages addObject:@(level)];
+        [messages addObject:message];
+    }];
+    [aspect _logAtLogLevel:3 withFormat:@"hello %d", 42];
+    [aspect _logAtLogLevel:4 withFormat:@"filtered %d", 7];
+    DVTExpect(messages.count == 2, @"a message above the effective level is dropped");
+    DVTExpect([messages[0] unsignedIntegerValue] == 3, @"the handler receives the log level");
+    DVTExpect([messages[1] isEqualToString:@"hello 42"], @"the handler receives the formatted message");
+    [aspect unregisterLogHandler:token];
+    [aspect _logAtLogLevel:3 withFormat:@"unobserved"];
+    DVTExpect(messages.count == 2, @"unregistering stops delivery");
+
+    DVTExpect(DVTTimelineGetTraceData() == nil, @"no trace data before any subactivity");
+    DVTTimelineBeginSubactivity(@"outer");
+    DVTTimelineBeginSubactivity(@"inner");
+    DVTTimelineEndSubactivity(@"inner");
+    DVTTimelineEndSubactivity(@"outer");
+    DVTExpect(DVTTimelineGetTraceData() == nil, @"tracing is opt-in");
+}
+
 int main(int argc, const char *argv[])
 {
     (void)argc;
@@ -9128,6 +9164,7 @@ int main(int argc, const char *argv[])
     @autoreleasepool {
         fprintf(stdout, "DVTFoundation tests\n");
         DVTTestEnvironmentSnapshot();
+        DVTTestLogAspectAndTimeline();
         DVTTestProcessInfoAdditions();
         DVTTestDispatch();
         DVTTestBlockPerformers();

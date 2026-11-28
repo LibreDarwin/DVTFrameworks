@@ -36,6 +36,8 @@
 #import "NSValue+DVTGeometryAdditions.h"
 #import "DVTCertificateComparison.h"
 #import "DVTEnvironmentSnapshot.h"
+#import "DVTLogAspect.h"
+#import "DVTTimeline.h"
 #import "DVTOneShotBlock.h"
 #import "DVTCancellable.h"
 #import "DVTTimerBlockWrapper.h"
