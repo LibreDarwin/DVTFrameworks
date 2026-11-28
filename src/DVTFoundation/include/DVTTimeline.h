@@ -28,10 +28,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-DVT_EXTERN void DVTTimelineBeginSubactivity(NSString *name);
+DVT_EXTERN void DVTTimelineBeginSubactivity(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
-DVT_EXTERN void DVTTimelineEndSubactivity(NSString *name);
+DVT_EXTERN void DVTTimelineEndSubactivity(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
-DVT_EXTERN NSString *_Nullable DVTTimelineGetTraceData(void);
+DVT_EXTERN NSData *_Nullable DVTTimelineGetTraceData(void);
 
 NS_ASSUME_NONNULL_END

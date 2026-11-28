@@ -25,12 +25,23 @@
 
 #import "DVTTimeline.h"
 #import <pthread.h>
+#import <stdarg.h>
 
 static NSString *const DVTTimelineTraceEnvironmentKey = @"DVT_TIMELINE_TRACE";
 static pthread_mutex_t DVTTimelineLock = PTHREAD_MUTEX_INITIALIZER;
 
-void DVTTimelineBeginSubactivity(NSString *name)
+static NSString *DVTTimelineFormatted(NSString *format, va_list arguments)
 {
+    return [[NSString alloc] initWithFormat:format arguments:arguments];
+}
+
+void DVTTimelineBeginSubactivity(NSString *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *name = DVTTimelineFormatted(format, arguments);
+    va_end(arguments);
+
     pthread_mutex_lock(&DVTTimelineLock);
     NSMutableArray *stack = [NSThread currentThread].threadDictionary[@"DVTTimelineStack"];
     if (stack == nil) {
@@ -43,8 +54,13 @@ void DVTTimelineBeginSubactivity(NSString *name)
     pthread_mutex_unlock(&DVTTimelineLock);
 }
 
-void DVTTimelineEndSubactivity(NSString *name)
+void DVTTimelineEndSubactivity(NSString *format, ...)
 {
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *name = DVTTimelineFormatted(format, arguments);
+    va_end(arguments);
+
     pthread_mutex_lock(&DVTTimelineLock);
     NSMutableArray *stack = [NSThread currentThread].threadDictionary[@"DVTTimelineStack"];
     if (stack.count == 0) {
@@ -72,11 +88,12 @@ void DVTTimelineEndSubactivity(NSString *name)
     pthread_mutex_unlock(&DVTTimelineLock);
 }
 
-NSString *DVTTimelineGetTraceData(void)
+NSData *DVTTimelineGetTraceData(void)
 {
     pthread_mutex_lock(&DVTTimelineLock);
     NSArray *trace = [NSThread currentThread].threadDictionary[@"DVTTimelineTrace"];
-    NSString *result = trace.count == 0 ? nil : [trace componentsJoinedByString:@"\n"];
+    NSString *joined = trace.count == 0 ? nil : [trace componentsJoinedByString:@"\n"];
+    NSData *result = joined == nil ? nil : [joined dataUsingEncoding:NSUTF8StringEncoding];
     pthread_mutex_unlock(&DVTTimelineLock);
     return result;
 }

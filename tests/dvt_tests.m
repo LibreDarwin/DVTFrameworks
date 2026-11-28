@@ -9145,10 +9145,10 @@ static void DVTTestLogAspectAndTimeline(void)
     DVTExpect(messages.count == 2, @"unregistering stops delivery");
 
     DVTExpect(DVTTimelineGetTraceData() == nil, @"no trace data before any subactivity");
-    DVTTimelineBeginSubactivity(@"outer");
+    DVTTimelineBeginSubactivity(@"outer %d", 1);
     DVTTimelineBeginSubactivity(@"inner");
     DVTTimelineEndSubactivity(@"inner");
-    DVTTimelineEndSubactivity(@"outer");
+    DVTTimelineEndSubactivity(@"outer %d", 1);
     DVTExpect(DVTTimelineGetTraceData() == nil, @"tracing is opt-in");
 }
 
