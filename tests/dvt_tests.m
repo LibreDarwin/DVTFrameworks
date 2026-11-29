@@ -9150,6 +9150,16 @@ static void DVTTestLogAspectAndTimeline(void)
     DVTTimelineEndSubactivity(@"inner");
     DVTTimelineEndSubactivity(@"outer %d", 1);
     DVTExpect(DVTTimelineGetTraceData() == nil, @"tracing is opt-in");
+
+    [[NSUserDefaults standardUserDefaults] setInteger:2 forKey:@"CommandLineBuildTimingLogLevel"];
+    DVTTimelineBeginSubactivity(@"traced %d", 42);
+    DVTTimelineEndSubactivity(@"traced %d", 42);
+    NSData *traceData = DVTTimelineGetTraceData();
+    DVTExpect(traceData != nil, @"the timing default enables tracing");
+    NSString *trace = [[NSString alloc] initWithData:traceData encoding:NSUTF8StringEncoding];
+    DVTExpect([trace rangeOfString:@"traced 42"].location != NSNotFound,
+        @"the formatted subactivity name is recorded");
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"CommandLineBuildTimingLogLevel"];
 }
 
 int main(int argc, const char *argv[])

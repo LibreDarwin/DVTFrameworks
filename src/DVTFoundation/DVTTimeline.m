@@ -24,76 +24,82 @@
 //
 
 #import "DVTTimeline.h"
+#import "DVTEnvironmentSnapshot.h"
 #import <pthread.h>
 #import <stdarg.h>
 
-static NSString *const DVTTimelineTraceEnvironmentKey = @"DVT_TIMELINE_TRACE";
+static NSString *const DVTTimelineTraceEnvironmentKey = @"XCEmitTimeTrace";
+static NSString *const DVTTimelineIndentKey = @"DVTTimelineIndentation";
 static pthread_mutex_t DVTTimelineLock = PTHREAD_MUTEX_INITIALIZER;
+static NSMutableData *DVTTimelineTraceLogData;
+static CFAbsoluteTime DVTTimelineBaseTime;
 
 static NSString *DVTTimelineFormatted(NSString *format, va_list arguments)
 {
     return [[NSString alloc] initWithFormat:format arguments:arguments];
 }
 
+static BOOL DVTTimelineTracingEnabled(void)
+{
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults integerForKey:@"CommandLineBuildTimingLogLevel"] > 1)
+        return YES;
+    if ([defaults integerForKey:@"IDEBuildOnlyMetricLogLevel"] >= 2)
+        return YES;
+    return DVTEnvironmentSnapshotBool(DVTTimelineTraceEnvironmentKey);
+}
+
+static void DVTTimelineEmit(NSString *format, va_list arguments,
+                            NSInteger indentationDelta)
+{
+    if (!DVTTimelineTracingEnabled())
+        return;
+
+    NSString *message = DVTTimelineFormatted(format, arguments);
+    pthread_mutex_lock(&DVTTimelineLock);
+
+    if (DVTTimelineTraceLogData == nil) {
+        DVTTimelineTraceLogData = [[NSMutableData alloc] initWithCapacity:4096];
+        DVTTimelineBaseTime = CFAbsoluteTimeGetCurrent();
+    }
+
+    NSMutableDictionary *threadState = [NSThread currentThread].threadDictionary;
+    NSInteger indentation = [threadState[DVTTimelineIndentKey] integerValue];
+    indentation += indentationDelta;
+    if (indentation < 0)
+        indentation = 0;
+    threadState[DVTTimelineIndentKey] = @(indentation);
+
+    NSString *line = [NSString stringWithFormat:@"%016lx %16.3f %*.*s %@\n",
+        (unsigned long)pthread_self(),
+        CFAbsoluteTimeGetCurrent() - DVTTimelineBaseTime,
+        (int)indentation, (int)indentation, "", message];
+    [DVTTimelineTraceLogData appendBytes:[line UTF8String]
+                                  length:[line lengthOfBytesUsingEncoding:NSUTF8StringEncoding]];
+
+    pthread_mutex_unlock(&DVTTimelineLock);
+}
+
 void DVTTimelineBeginSubactivity(NSString *format, ...)
 {
     va_list arguments;
     va_start(arguments, format);
-    NSString *name = DVTTimelineFormatted(format, arguments);
+    DVTTimelineEmit(format, arguments, 1);
     va_end(arguments);
-
-    pthread_mutex_lock(&DVTTimelineLock);
-    NSMutableArray *stack = [NSThread currentThread].threadDictionary[@"DVTTimelineStack"];
-    if (stack == nil) {
-        stack = [NSMutableArray array];
-        [NSThread currentThread].threadDictionary[@"DVTTimelineStack"] = stack;
-    }
-    [stack addObject:@{ @"name": name,
-                        @"start": [NSDate date],
-                        @"depth": @(stack.count) }];
-    pthread_mutex_unlock(&DVTTimelineLock);
 }
 
 void DVTTimelineEndSubactivity(NSString *format, ...)
 {
     va_list arguments;
     va_start(arguments, format);
-    NSString *name = DVTTimelineFormatted(format, arguments);
+    DVTTimelineEmit(format, arguments, -1);
     va_end(arguments);
-
-    pthread_mutex_lock(&DVTTimelineLock);
-    NSMutableArray *stack = [NSThread currentThread].threadDictionary[@"DVTTimelineStack"];
-    if (stack.count == 0) {
-        pthread_mutex_unlock(&DVTTimelineLock);
-        return;
-    }
-
-    NSDictionary *entry = [stack lastObject];
-    [stack removeLastObject];
-
-    NSString *environment = [[NSProcessInfo processInfo] environment][DVTTimelineTraceEnvironmentKey];
-    if (environment != nil && environment.length > 0) {
-        NSMutableArray *trace = [NSThread currentThread].threadDictionary[@"DVTTimelineTrace"];
-        if (trace == nil) {
-            trace = [NSMutableArray array];
-            [NSThread currentThread].threadDictionary[@"DVTTimelineTrace"] = trace;
-        }
-
-        NSTimeInterval elapsed = [[NSDate date] timeIntervalSinceDate:entry[@"start"]];
-        [trace addObject:[NSString stringWithFormat:@"%@%@ %.6f",
-                          [@"" stringByPaddingToLength:[entry[@"depth"] unsignedIntegerValue] * 2
-                                             withString:@" " startingAtIndex:0],
-                          name, elapsed]];
-    }
-    pthread_mutex_unlock(&DVTTimelineLock);
 }
 
 NSData *DVTTimelineGetTraceData(void)
 {
     pthread_mutex_lock(&DVTTimelineLock);
-    NSArray *trace = [NSThread currentThread].threadDictionary[@"DVTTimelineTrace"];
-    NSString *joined = trace.count == 0 ? nil : [trace componentsJoinedByString:@"\n"];
-    NSData *result = joined == nil ? nil : [joined dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *result = DVTTimelineTraceLogData == nil ? nil : [DVTTimelineTraceLogData copy];
     pthread_mutex_unlock(&DVTTimelineLock);
     return result;
 }
