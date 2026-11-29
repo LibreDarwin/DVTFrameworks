@@ -13,6 +13,11 @@ TOOLCHAIN_BIN := $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin
 # Build against Apple's SDK by default. The reduced Internal SDK under
 # $(DEVELOPER_DIR) also works and can be selected with `make SDK_PATH=...`.
 SDK_PATH ?= /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+PACKAGEKIT_DIR ?= $(abspath ../PackageKit/build/release)
+PACKAGEKIT_BIN := $(PACKAGEKIT_DIR)/PackageKit.framework/Versions/A/PackageKit
+PACKAGEKIT_INCLUDE := -F$(PACKAGEKIT_DIR) -I$(PACKAGEKIT_DIR)/PackageKit.framework/Versions/A/Headers
+PACKAGEKIT_LINK := -F$(PACKAGEKIT_DIR) -framework PackageKit \
+	-Wl,-rpath,@loader_path/../../../../../PackageKit/build/release
 
 CC := $(TOOLCHAIN_BIN)/clang
 SWIFT := $(TOOLCHAIN_BIN)/swiftc
@@ -43,7 +48,7 @@ ARCH_FLAGS := $(foreach a,$(ARCHS),-arch $(a)) -mmacosx-version-min=$(MACOSX_DEP
 
 WARNINGS := -Wall -Wextra -Wno-unused-parameter -Wobjc-missing-property-synthesis
 CFLAGS := $(ARCH_FLAGS) -fobjc-arc -fPIC -O2 -g $(WARNINGS)
-CFLAGS += -isysroot $(SDK_PATH) -I$(COMMON_INC_DIR) -DDEBUG=1
+CFLAGS += -isysroot $(SDK_PATH) -I$(COMMON_INC_DIR) -DDEBUG=1 $(PACKAGEKIT_INCLUDE)
 LDFLAGS := $(ARCH_FLAGS) -isysroot $(SDK_PATH) -framework Foundation -framework CoreFoundation -framework Security -lz
 
 TEST_BIN := $(BUILD_DIR)/dvt_tests
@@ -60,9 +65,11 @@ fw_includes = -I$(COMMON_INC_DIR) -I$(SRC_DIR)/DVTFoundation/include \
 fw_objects = $(patsubst $(SRC_DIR)/$(1)/%.m,$(BUILD_DIR)/obj/$(1)/%.o,$(wildcard $(SRC_DIR)/$(1)/*.m))
 # Every framework except DVTFoundation itself links against DVTFoundation,
 # which is the base layer the rest of the package is written on top of.
-fw_deps = $(if $(filter DVTFoundation,$(1)),,$(BUILD_DIR)/DVTFoundation.framework/Versions/A/DVTFoundation)
+fw_deps = $(if $(filter DVTFoundation,$(1)),,$(BUILD_DIR)/DVTFoundation.framework/Versions/A/DVTFoundation) \
+	$(if $(filter DVTSystemPrerequisites,$(1)),$(PACKAGEKIT_BIN),)
 fw_link = $(if $(filter DVTFoundation,$(1)),,-F$(BUILD_DIR) -framework DVTFoundation \
-	-Wl,-rpath,@loader_path/../../..)
+	-Wl,-rpath,@loader_path/../../..) \
+	$(if $(filter DVTSystemPrerequisites,$(1)),$(PACKAGEKIT_LINK),)
 
 # The headers whose contents can change a framework's objects.
 fw_headers = $(wildcard $(SRC_DIR)/$(1)/include/*.h) $(wildcard $(COMMON_INC_DIR)/*.h)
