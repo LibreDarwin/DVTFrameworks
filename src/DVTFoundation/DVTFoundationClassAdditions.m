@@ -53,6 +53,44 @@
 #import <string.h>
 #import <sys/sysctl.h>
 
+static Class DVTOtherExceptionClass(void)
+{
+    Class selected = [NSException class];
+    unsigned int count = 0;
+    Class *classes = objc_copyClassList(&count);
+    Class found = selected;
+    for (unsigned int index = 0; index < count; index++) {
+        if (classes[index] != selected && strcmp(class_getName(classes[index]), "NSException") == 0) {
+            found = classes[index];
+            break;
+        }
+    }
+    free(classes);
+    return found;
+}
+
+extern void DVTInstallNSIndexSetMethods(void);
+
+static void DVTEnsureNSIndexSetMethods(void)
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        DVTInstallNSIndexSetMethods();
+    });
+}
+
+static Class DVTNSIndexSetClass(void)
+{
+    DVTEnsureNSIndexSetMethods();
+    return NSClassFromString(@"NSIndexSet");
+}
+
+static Class DVTNSMutableIndexSetClass(void)
+{
+    DVTEnsureNSIndexSetMethods();
+    return NSClassFromString(@"NSMutableIndexSet");
+}
+
 /*
  PureDarwin's Foundation is a subset of Apple's: -firstObject, -indexOfObject:,
  -enumerateObjectsUsingBlock:, -removeObject:, -insertObject:atIndex:,
@@ -279,7 +317,7 @@ static NSComparisonResult (^DVTComparatorForSelector(SEL selector))(id, id)
 
 - (NSIndexSet *)dvt_allIndexes
 {
-    return [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.count)];
+    return [DVTNSIndexSetClass() indexSetWithIndexesInRange:NSMakeRange(0, self.count)];
 }
 
 - (NSRange)dvt_fullRange
@@ -800,7 +838,7 @@ static id DVTMissingKeyPathSentinel(void)
             [result addObject:mapped];
         }
     }
-    return [result copy];
+    return [NSSet setWithSet:result];
 }
 
 - (NSSet *)dvt_setByApplyingBlockStrictly:(id (^)(id object))block
@@ -820,7 +858,7 @@ static id DVTMissingKeyPathSentinel(void)
         }
         [result addObject:mapped];
     }
-    return [result copy];
+    return [NSSet setWithSet:result];
 }
 
 - (NSSet *)dvt_setByFilteringUsingBlock:(BOOL (^)(id object))block
@@ -980,7 +1018,7 @@ static id DVTMissingKeyPathSentinel(void)
        method dvt_indexesInRange:, which is not part of this framework yet, so
        the intersection is done here with public index enumeration instead. */
     NSRange bounds = self.dvt_fullRange;
-    NSMutableIndexSet *inBounds = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *inBounds = [DVTNSMutableIndexSetClass() indexSet];
     [indexes enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
         if (NSLocationInRange(index, bounds)) {
             [inBounds addIndex:index];
@@ -1517,7 +1555,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
            -removeObjectIdenticalTo: would leave just [z].
        Duplicate argument entries are harmless: they record the same index
        again. */
-    NSMutableIndexSet *doomed = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *doomed = [DVTNSMutableIndexSetClass() indexSet];
     for (id object in objects) {
         NSUInteger index = [self indexOfObjectIdenticalTo:object];
         if (index != NSNotFound) {
@@ -1540,7 +1578,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
     if (test == nil) {
         return;
     }
-    NSMutableIndexSet *doomed = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *doomed = [DVTNSMutableIndexSetClass() indexSet];
     [self enumerateObjectsUsingBlock:^(id object, NSUInteger index, BOOL *stop) {
         if (!test(object)) {
             [doomed addIndex:index];
@@ -1597,10 +1635,10 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
 - (void)dvt_insertObjects:(NSArray *)objects atIndex:(NSUInteger)index
 {
     /* Apple reads -count on the argument, builds
-       +[NSIndexSet indexSetWithIndexesInRange:] spanning {index, count}, and
+       +[DVTNSIndexSetClass() indexSetWithIndexesInRange:] spanning {index, count}, and
        calls -insertObjects:atIndexes:. */
     [self insertObjects:objects
-              atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, objects.count)]];
+              atIndexes:[DVTNSIndexSetClass() indexSetWithIndexesInRange:NSMakeRange(index, objects.count)]];
 }
 
 - (void)dvt_moveObjectAtIndex:(NSInteger)fromIndex toIndex:(NSInteger)toIndex
@@ -1661,7 +1699,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
        Collecting into an index set and inserting once also leaves the receiver
        untouched if any single index turns out to be invalid. */
     NSArray *sorted = [objects sortedArrayUsingComparator:comparator];
-    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *indexes = [DVTNSMutableIndexSetClass() indexSet];
     [sorted enumerateObjectsUsingBlock:^(id object, NSUInteger index, BOOL *stop) {
         [indexes addIndex:(NSUInteger)[self dvt_sortedInsertionIndexForObject:object
                                                                withComparator:comparator] + index];
@@ -1776,7 +1814,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
     /* The index range starts at the receiver's post-removal count, which is what
        places the suffix after everything that stayed. */
     [self insertObjects:suffix
-             atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(self.count, suffix.count)]];
+             atIndexes:[DVTNSIndexSetClass() indexSetWithIndexesInRange:NSMakeRange(self.count, suffix.count)]];
 }
 
 - (NSString *)dvt_uniqueStringToAddToArray:(NSString *)string
@@ -1957,7 +1995,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
 - (NSSet *)dvt_objectsPassingTest:(BOOL (^)(id object))test
 {
     if (test == nil) {
-        return [self copy];
+        return [NSSet setWithSet:self];
     }
     NSMutableSet *result = [[NSMutableSet alloc] initWithCapacity:self.count];
     for (id object in self) {
@@ -1965,12 +2003,12 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
             [result addObject:object];
         }
     }
-    /* A set that loses nobody comes back as the receiver, and only because of
-       -copy does that stay true for a mutable receiver too. */
+    /* A set that loses nobody comes back with the same members; building a fresh
+       immutable set keeps that true for a mutable receiver too. */
     if (result.count == self.count) {
-        return [self copy];
+        return [NSSet setWithSet:self];
     }
-    return [result copy];
+    return [NSSet setWithSet:result];
 }
 
 #pragma mark - Set algebra
@@ -2010,7 +2048,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
        than a new empty set. An empty argument therefore leaves the members --
        and the identity -- alone, where the intersection would empty them. */
     if (set.count == 0) {
-        return [self copy];
+        return [NSSet setWithSet:self];
     }
     return [self dvt_objectsPassingTest:^BOOL(id candidate) {
         return ![set containsObject:candidate];
@@ -2030,7 +2068,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
        way, because -containsObject: guarantees the walk removes at least one
        member, so the count-equality shortcut never fires here. */
     if (![self containsObject:object]) {
-        return [self copy];
+        return [NSSet setWithSet:self];
     }
     return [self dvt_objectsPassingTest:^BOOL(id candidate) {
         return ![candidate isEqual:object];
@@ -2066,7 +2104,7 @@ static void DVTRemoveAllObjectsRecursively(id object, NSMutableSet *visited)
             [result addObject:mapped];
         }
     }
-    return [result copy];
+    return [NSSet setWithSet:result];
 }
 
 - (id)dvt_minimumObjectUsingComparator:(NSComparisonResult (^)(id, id))comparator
@@ -4359,7 +4397,7 @@ static void DVTStandardizeLineEnding(NSMutableString *self, unsigned long long e
 {
     if (NSMaxRange(range) > self.length) {
         NSString *proem = [NSString stringWithFormat:@"-[%@ %@]", [self class], NSStringFromSelector(_cmd)];
-        [NSException raise:NSRangeException format:@"%@: Range or index out of bounds", proem];
+        [DVTOtherExceptionClass() raise:NSRangeException format:@"%@: Range or index out of bounds", proem];
     }
     DVTStandardizeLineEnding(self, ending, range.location, range.length);
 }
@@ -4887,7 +4925,7 @@ static int DVTNSDataClose(void *cookie)
 
 + (id)dvt_indexSetWithIndexArray:(NSArray<NSNumber *> *)array
 {
-    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *indexes = [DVTNSMutableIndexSetClass() indexSet];
     for (NSNumber *number in array) {
         [indexes addIndex:number.unsignedIntegerValue];
     }
@@ -4951,7 +4989,7 @@ static int DVTNSDataClose(void *cookie)
        own copy. Otherwise the intersecting ranges are collected. */
     if (self.count != 0 &&
         (self.firstIndex < range.location || self.lastIndex >= NSMaxRange(range))) {
-        NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+        NSMutableIndexSet *indexes = [DVTNSMutableIndexSetClass() indexSet];
         [self enumerateRangesInRange:range options:0 usingBlock:^(NSRange subrange, BOOL *stop) {
             [indexes addIndexesInRange:subrange];
         }];
@@ -4962,7 +5000,7 @@ static int DVTNSDataClose(void *cookie)
 
 - (NSIndexSet *)dvt_indexesPassingTest:(BOOL (^)(NSUInteger index))test
 {
-    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *indexes = [DVTNSMutableIndexSetClass() indexSet];
     for (NSUInteger index = self.firstIndex; index != NSNotFound; index = [self indexGreaterThanIndex:index]) {
         if (test(index)) {
             [indexes addIndex:index];
@@ -5138,7 +5176,7 @@ static int DVTNSDataClose(void *cookie)
     if (!key) {
         return NO;
     }
-    id value = [[self dictionaryRepresentation] objectForKey:key];
+    id value = [self objectForKey:key];
     if (!value) {
         return NO;
     }

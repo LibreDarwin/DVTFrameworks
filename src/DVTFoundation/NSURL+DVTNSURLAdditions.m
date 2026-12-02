@@ -196,11 +196,7 @@ static NSDictionary<NSString *, NSString *> *DVTDictionaryByDecodingStringFromUR
     DVTAssert(![path isEqualToString:@""], @"![(path) isEqualToString:@\"\"]", nil,
               @"%@ should be a non-empty string, but it's an empty string", @"path");
 
-    return (__bridge_transfer NSURL *)CFURLCreateWithFileSystemPathRelativeToBase(kCFAllocatorDefault,
-                                                                                  (__bridge CFStringRef)path,
-                                                                                  kCFURLPOSIXPathStyle,
-                                                                                  false,
-                                                                                  NULL);
+    return [[NSURL alloc] initFileURLWithPath:path relativeToURL:nil];
 }
 
 - (BOOL)dvt_isGeneneratedInterface

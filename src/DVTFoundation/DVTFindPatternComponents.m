@@ -88,23 +88,35 @@ static void __escapeStringIntoMutableString(NSString *string, NSMutableString *r
 
 - (id)dvt_findPatternComponentRepresentation
 {
+    if ([self isKindOfClass:[NSString class]]) {
+        return self;
+    }
     return nil;
 }
 
 - (id)dvt_findPatternComponentPropertyListRepresentation
 {
+    if ([self isKindOfClass:[NSString class]]) {
+        return self;
+    }
     DVTAssert(NO, @"0", nil, @"method %@ is a subclass responsibility of %@", [NSString stringWithUTF8String:__func__], NSStringFromClass([self class]));
     return nil;
 }
 
 - (NSString *)dvt_findPatternComponentSummary
 {
+    if ([self isKindOfClass:[NSString class]]) {
+        return (NSString *)self;
+    }
     DVTAssert(NO, @"0", nil, @"method %@ is a subclass responsibility of %@", [NSString stringWithUTF8String:__func__], NSStringFromClass([self class]));
     return nil;
 }
 
 - (BOOL)dvt_findPatternHasContent
 {
+    if ([self isKindOfClass:[NSString class]]) {
+        return [(NSString *)self length] > 0;
+    }
     DVTAssert(NO, @"0", nil, @"method %@ is a subclass responsibility of %@", [NSString stringWithUTF8String:__func__], NSStringFromClass([self class]));
     return NO;
 }

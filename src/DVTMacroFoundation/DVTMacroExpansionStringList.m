@@ -28,6 +28,11 @@ DVTMacroExpansionStringListRaiseSubclassResponsibility(id object, NSString *meth
 	return ([super allocWithZone:zone]);
 }
 
+- (id)init
+{
+	return (self);
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
 	(void)zone;

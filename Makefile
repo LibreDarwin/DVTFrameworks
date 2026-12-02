@@ -18,6 +18,9 @@ PACKAGEKIT_BIN := $(PACKAGEKIT_DIR)/PackageKit.framework/Versions/A/PackageKit
 PACKAGEKIT_INCLUDE := -F$(PACKAGEKIT_DIR) -I$(PACKAGEKIT_DIR)/PackageKit.framework/Versions/A/Headers
 PACKAGEKIT_LINK := -F$(PACKAGEKIT_DIR) -framework PackageKit \
 	-Wl,-rpath,@loader_path/../../../../../PackageKit/build/release
+FOUNDATION_DIR := $(abspath ../../../CoreOS/Sources/Foundation/build/release)
+FOUNDATION_BIN := $(FOUNDATION_DIR)/Foundation.framework/Versions/A/Foundation
+FOUNDATION_LINK := -F$(FOUNDATION_DIR) -Wl,-rpath,$(FOUNDATION_DIR)
 
 CC := $(TOOLCHAIN_BIN)/clang
 SWIFT := $(TOOLCHAIN_BIN)/swiftc
@@ -49,9 +52,10 @@ ARCH_FLAGS := $(foreach a,$(ARCHS),-arch $(a)) -mmacosx-version-min=$(MACOSX_DEP
 WARNINGS := -Wall -Wextra -Wno-unused-parameter -Wobjc-missing-property-synthesis
 CFLAGS := $(ARCH_FLAGS) -fobjc-arc -fPIC -O2 -g $(WARNINGS)
 CFLAGS += -isysroot $(SDK_PATH) -I$(COMMON_INC_DIR) -DDEBUG=1 $(PACKAGEKIT_INCLUDE)
-LDFLAGS := $(ARCH_FLAGS) -isysroot $(SDK_PATH) -framework Foundation -framework CoreFoundation -framework Security -lz
+LDFLAGS := $(ARCH_FLAGS) -isysroot $(SDK_PATH) $(FOUNDATION_LINK) -framework Foundation -framework CoreFoundation -framework Security -lz -lobjc
 
 TEST_BIN := $(BUILD_DIR)/dvt_tests
+TEST_OBJ := $(BUILD_DIR)/obj/dvt_tests.o
 
 # Apple's DVTFoundation ships no module map, so Swift reaches the framework
 # through a bridging header rather than `import DVTFoundation`.
@@ -98,7 +102,7 @@ $(foreach fw,$(FRAMEWORKS),\
 # created atomically across several make targets, and an interrupted link would
 # otherwise leave a half-written framework that make considers up to date.
 define DVT_FRAMEWORK_RULE
-$(BUILD_DIR)/$(1).framework/Versions/A/$(1): $$(call fw_objects,$(1)) $$(call fw_headers,$(1)) $$(call fw_deps,$(1)) Makefile
+$(BUILD_DIR)/$(1).framework/Versions/A/$(1): $$(call fw_objects,$(1)) $$(call fw_headers,$(1)) $$(call fw_deps,$(1)) $(FOUNDATION_BIN) Makefile
 	@mkdir -p $(BUILD_DIR)/$(1).framework/Versions/A/Headers \
 		$(BUILD_DIR)/$(1).framework/Versions/A/Resources
 	$$(CC) -dynamiclib -install_name @rpath/$(1).framework/Versions/A/$(1) \
@@ -147,9 +151,13 @@ DVTFOUNDATION_INCLUDES := $(call fw_includes,DVTFoundation)
 DVTMACROFOUNDATION_BIN := $(BUILD_DIR)/DVTMacroFoundation.framework/Versions/A/DVTMacroFoundation
 DVTMACROFOUNDATION_INCLUDES := $(call fw_includes,DVTMacroFoundation)
 
-$(TEST_BIN): $(TEST_DIR)/dvt_tests.m $(DVTFOUNDATION_BIN) $(DVTMACROFOUNDATION_BIN) Makefile
+$(TEST_OBJ): $(TEST_DIR)/dvt_tests.m $(DVTFOUNDATION_BIN) $(DVTMACROFOUNDATION_BIN) Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(DVTFOUNDATION_INCLUDES) $(DVTMACROFOUNDATION_INCLUDES) $< -o $@ \
+	$(CC) $(CFLAGS) $(DVTFOUNDATION_INCLUDES) $(DVTMACROFOUNDATION_INCLUDES) -c $< -o $@
+
+$(TEST_BIN): $(TEST_OBJ) $(DVTFOUNDATION_BIN) $(DVTMACROFOUNDATION_BIN) $(FOUNDATION_BIN) Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(ARCH_FLAGS) -isysroot $(SDK_PATH) $< -o $@ \
 		$(DVTFOUNDATION_BIN) $(DVTMACROFOUNDATION_BIN) \
 		-Wl,-rpath,$(abspath $(BUILD_DIR)) \
 		$(LDFLAGS)
